@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    
+    <clipPath id="icon-clip">
+      <rect x="0" y="0" width="512" height="512" rx="112" />
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#icon-clip)">
+    
+    <rect width="512" height="512" fill="#14181d" />
+
+    
+    
+    <polygon points="256,64 432,210 256,448 80,210" fill="none" stroke="#4a5a6a" stroke-width="4" stroke-dasharray="10 8" stroke-linejoin="round" />
+
+    
+    <circle cx="256" cy="210" r="16" fill="#1b222a" />
+
+    
+    <line x1="120" y1="210" x2="392" y2="210" stroke="#000000" stroke-width="14" stroke-linecap="round" />
+    <line x1="120" y1="210" x2="392" y2="210" stroke="#2f95ff" stroke-width="10" stroke-linecap="round" />
+
+    
+    <line x1="256" y1="95" x2="256" y2="415" stroke="#000000" stroke-width="14" stroke-linecap="round" />
+    <line x1="256" y1="95" x2="256" y2="415" stroke="#ff4d4d" stroke-width="10" stroke-linecap="round" />
+
+    
+    
+    <circle cx="256" cy="95" r="15" fill="#14181d" stroke="#ff4d4d" stroke-width="6" />
+    <circle cx="256" cy="415" r="15" fill="#14181d" stroke="#ff4d4d" stroke-width="6" />
+
+    
+    <circle cx="120" cy="210" r="15" fill="#14181d" stroke="#2f95ff" stroke-width="6" />
+    <circle cx="392" cy="210" r="15" fill="#14181d" stroke="#2f95ff" stroke-width="6" />
+
+    
+    <circle cx="256" cy="210" r="4" fill="#ffffff" />
+  </g>
+</svg>

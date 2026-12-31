@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>מדידת יחס אורכים</title>
+<meta name="claude:search" content="כלי בעברית למדידת יחס אורכים בין שני קווים על תמונה. טוענים או מצלמים תמונה, גוררים קו אדום וקו כחול בעזרת זכוכית מגדלת ורואים את היחס. Measure the ratio of two lines on a photo.">
+<link rel="manifest" href="./manifest.json">
+<meta name="theme-color" content="#14181d">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="מד יחס">
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;overscroll-behavior:none}
+body{display:flex;flex-direction:column;color-scheme:dark;background:#14181d;color:#eef2f6;font-family:system-ui,sans-serif;user-select:none}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:calc(8px + env(safe-area-inset-top)) 16px 8px;border-bottom:1px solid #2c353f}
+.big small{display:block;color:#9aa8b6;font-size:13px}
+#ab{font-size:52px;font-weight:800;line-height:1.05;font-variant-numeric:tabular-nums;direction:ltr}
+.info{font-size:14px;line-height:1.7;font-variant-numeric:tabular-nums}
+.a{color:#ff6b6b}.b{color:#5aa9ff}
+bdi{direction:ltr}
+main{flex:1;min-height:0;position:relative;background:#090b0e}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+#empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:32px;color:#9aa8b6;line-height:1.7;pointer-events:none}
+nav{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:8px 10px calc(10px + env(safe-area-inset-bottom))}
+button{min-height:54px;border:0;border-radius:12px;background:#27313c;color:inherit;font:600 15px system-ui,sans-serif;touch-action:manipulation}
+button:active{filter:brightness(1.35)}
+button:disabled{opacity:.4}
+.load{grid-column:span 2;background:#e8eef4;color:#14181d;font-size:17px}
+.on{background:#f4c542;color:#14181d}
+.zoom{font-size:26px}
+</style>
+</head>
+<body>
+<header>
+  <div class="big"><small>יחס <span class="a">אדום</span> / <span class="b">כחול</span></small><div id="ab">—</div></div>
+  <div class="info">
+    <div>יחס הפוך (B/A): <bdi id="ba">—</bdi></div>
+    <div class="a">קו א׳ (אורך): <bdi id="la">—</bdi></div>
+    <div class="b">קו ב׳ (רוחב): <bdi id="lb">—</bdi></div>
+  </div>
+</header>
+<main>
+  <canvas id="c"></canvas>
+  <div id="empty">אם ההודעה הזו לא משתנה, הכלי לא רץ כאן. פתחו אותו ב-Chrome.</div>
+</main>
+<nav>
+  <button class="zoom" id="zin" disabled aria-label="הגדלה">+</button>
+  <button class="zoom" id="zout" disabled aria-label="הקטנה">−</button>
+  <button id="fit" disabled>כל התמונה</button>
+  <button id="fine" aria-pressed="false">גרירה עדינה</button>
+  <button class="load" id="gal">בחירה מהגלריה</button>
+  <button id="cam">מצלמה</button>
+  <button id="reset" disabled>איפוס קווים</button>
+</nav>
+<input type="file" id="fg" accept="image/*" hidden>
+<input type="file" id="fc" accept="image/*" capture="environment" hidden>
+<script>
+const $=id=>document.getElementById(id);
+const cv=$('c'),ctx=cv.getContext('2d');
+const COL={a:'#ff4d4d',b:'#2f95ff'};
+let img=null,lines=null,W=0,H=0,dpr=1;
+let view={s:1,x:0,y:0},drag=null,fine=false,queued=false;
+const pts=new Map();
+
+const toScr=p=>({x:p.x*view.s+view.x,y:p.y*view.s+view.y});
+const toImg=p=>({x:(p.x-view.x)/view.s,y:(p.y-view.y)/view.s});
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const dist=(p,q)=>Math.hypot(p.x-q.x,p.y-q.y);
+const fitScale=()=>Math.min(W/img.naturalWidth,H/img.naturalHeight);
+
+function redraw(){if(!queued){queued=true;requestAnimationFrame(draw)}}
+function fit(){
+  view.s=fitScale();
+  view.x=(W-img.naturalWidth*view.s)/2;
+  view.y=(H-img.naturalHeight*view.s)/2;
+  redraw();
+}
+// Zoom so that the image point under "from" lands under "to"
+function zoom(factor,from,to=from){
+  const p=toImg(from);
+  view.s=clamp(view.s*factor,fitScale()*.5,Math.max(fitScale()*40,20));
+  view.x=to.x-p.x*view.s;view.y=to.y-p.y*view.s;
+  redraw();
+}
+// New lines go in the middle of the visible part of the image
+function resetLines(){
+  const iw=img.naturalWidth,ih=img.naturalHeight;
+  const a=toImg({x:0,y:0}),b=toImg({x:W,y:H});
+  const x0=clamp(a.x,0,iw),x1=clamp(b.x,0,iw),y0=clamp(a.y,0,ih),y1=clamp(b.y,0,ih);
+  const P=(u,v)=>({x:x0+(x1-x0)*u,y:y0+(y1-y0)*v});
+  lines={a:[P(.35,.2),P(.35,.7)],b:[P(.25,.82),P(.75,.82)]};
+  redraw();
+}
+
+function segment(g,p,q,color,width){
+  for(const [c,w] of [['rgba(0,0,0,.65)',width+2],[color,width]]){
+    g.strokeStyle=c;g.lineWidth=w;
+    g.beginPath();g.moveTo(p.x,p.y);g.lineTo(q.x,q.y);g.stroke();
+  }
+}
+function circle(g,p,r,color,width){
+  g.strokeStyle=color;g.lineWidth=width;
+  g.beginPath();g.arc(p.x,p.y,r,0,7);g.stroke();
+}
+
+function draw(){
+  queued=false;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  ctx.clearRect(0,0,W,H);
+  if(!img)return;
+  ctx.imageSmoothingEnabled=view.s<3;
+  ctx.drawImage(img,view.x,view.y,img.naturalWidth*view.s,img.naturalHeight*view.s);
+  for(const k of ['a','b']){
+    const [p,q]=lines[k].map(toScr);
+    const len=dist(p,q),ux=len?(q.x-p.x)/len:1,uy=len?(q.y-p.y)/len:0;
+    segment(ctx,p,q,COL[k],2);
+    // Hollow handles keep the exact target visible
+    for(const e of [p,q]){circle(ctx,e,13,'rgba(0,0,0,.6)',5);circle(ctx,e,13,COL[k],3)}
+    ctx.fillStyle='#fff';ctx.font='bold 14px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(k==='a'?'א':'ב',q.x+ux*25,q.y+uy*25);
+  }
+  if(drag&&drag.end!==null&&drag.key)loupe();
+  const A=dist(...lines.a),B=dist(...lines.b);
+  $('ab').textContent=B>0?(A/B).toFixed(2):'—';
+  $('ba').textContent=A>0?(B/A).toFixed(2):'—';
+  $('la').textContent=A.toFixed(1)+' px';
+  $('lb').textContent=B.toFixed(1)+' px';
+}
+
+function loupe(){
+  const p=lines[drag.key][drag.end],s=toScr(p),f=drag.finger;
+  const R=Math.min(72,W*.2,H*.3),m=R+6;
+  let x=clamp(f.x,m,W-m),y=f.y-R-60;
+  // No room above the finger: move beside it
+  if(y<m){y=clamp(f.y,m,H-m);x=f.x>W/2?f.x-R-60:f.x+R+60;x=clamp(x,m,W-m)}
+  const z=view.s*4;
+  const L=q=>({x:x+(q.x-p.x)*z,y:y+(q.y-p.y)*z});
+  ctx.save();
+  ctx.beginPath();ctx.arc(x,y,R,0,7);ctx.fillStyle='#000';ctx.fill();ctx.clip();
+  ctx.imageSmoothingEnabled=z<3;
+  const o=L({x:0,y:0});
+  ctx.drawImage(img,o.x,o.y,img.naturalWidth*z,img.naturalHeight*z);
+  for(const k of ['a','b'])segment(ctx,...lines[k].map(L),COL[k],1);
+  const c={x,y};
+  for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]])
+    segment(ctx,{x:x+dx*5,y:y+dy*5},{x:x+dx*R,y:y+dy*R},'#fff',1);
+  ctx.fillStyle=COL[drag.key];ctx.fillRect(x-1,y-1,2,2);
+  ctx.restore();
+  circle(ctx,c,R,COL[drag.key],4);
+}
+
+function hit(p){
+  let best=null,d=30;
+  for(const k of ['a','b'])lines[k].forEach((e,i)=>{
+    const n=dist(p,toScr(e));
+    if(n<d){d=n;best={key:k,end:i}}
+  });
+  if(best)return best;
+  d=20;
+  for(const k of ['a','b']){
+    const [a,b]=lines[k].map(toScr),vx=b.x-a.x,vy=b.y-a.y;
+    const t=clamp(((p.x-a.x)*vx+(p.y-a.y)*vy)/(vx*vx+vy*vy||1),0,1);
+    const n=dist(p,{x:a.x+vx*t,y:a.y+vy*t});
+    if(n<d){d=n;best={key:k,end:null}}
+  }
+  return best;
+}
+
+const pos=e=>{const r=cv.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}};
+
+cv.addEventListener('pointerdown',e=>{
+  if(!img)return;
+  cv.setPointerCapture(e.pointerId);
+  const p=pos(e);pts.set(e.pointerId,p);
+  if(pts.size===1){
+    const h=hit(p);
+    drag=h?{...h,finger:p,t:Date.now(),orig:lines[h.key].map(q=>({...q}))}:{key:null,end:null};
+  }else{
+    // A second finger right after the first means pinch, so undo the accidental move
+    if(drag&&drag.key&&Date.now()-drag.t<250)lines[drag.key]=drag.orig;
+    drag=null;
+  }
+  redraw();
+});
+
+cv.addEventListener('pointermove',e=>{
+  const prev=pts.get(e.pointerId);
+  if(!prev)return;
+  const p=pos(e);
+  if(pts.size===2){
+    const other=[...pts].find(([id])=>id!==e.pointerId)[1];
+    const mid=q=>({x:(q.x+other.x)/2,y:(q.y+other.y)/2});
+    zoom(dist(p,other)/(dist(prev,other)||1),mid(prev),mid(p));
+  }else if(drag){
+    let dx=p.x-prev.x,dy=p.y-prev.y;
+    if(!drag.key){view.x+=dx;view.y+=dy}
+    else{
+      const g=(fine?.25:1)/view.s;
+      const move=drag.end===null?lines[drag.key]:[lines[drag.key][drag.end]];
+      const iw=img.naturalWidth,ih=img.naturalHeight;
+      // Limit the step so a whole line keeps its length at the image edge
+      dx=clamp(dx*g,-Math.min(...move.map(q=>q.x)),iw-Math.max(...move.map(q=>q.x)));
+      dy=clamp(dy*g,-Math.min(...move.map(q=>q.y)),ih-Math.max(...move.map(q=>q.y)));
+      move.forEach(q=>{q.x+=dx;q.y+=dy});
+      drag.finger=p;
+    }
+    redraw();
+  }
+  pts.set(e.pointerId,p);
+});
+
+const end=e=>{pts.delete(e.pointerId);drag=null;redraw()};
+cv.addEventListener('pointerup',end);
+cv.addEventListener('pointercancel',end);
+
+function load(e){
+  const file=e.target.files[0];
+  e.target.value='';
+  if(!file)return;
+  const im=new Image(),reader=new FileReader(),msg=$('empty');
+  const fail=()=>{
+    msg.textContent='לא ניתן לפתוח את הקובץ. נסו תמונה בפורמט JPG או PNG.';
+    msg.style.display='';
+    if(img)setTimeout(()=>msg.style.display='none',3000);
+  };
+  im.onload=()=>{
+    img=im;msg.style.display='none';
+    for(const id of ['zin','zout','fit','reset'])$(id).disabled=false;
+    fit();resetLines();
+  };
+  im.onerror=reader.onerror=fail;
+  reader.onload=()=>{im.src=reader.result};
+  reader.readAsDataURL(file);
+}
+$('fg').onchange=$('fc').onchange=load;
+$('gal').onclick=()=>$('fg').click();
+$('cam').onclick=()=>$('fc').click();
+$('zin').onclick=()=>zoom(1.6,{x:W/2,y:H/2});
+$('zout').onclick=()=>zoom(1/1.6,{x:W/2,y:H/2});
+$('fit').onclick=fit;
+$('reset').onclick=resetLines;
+$('fine').onclick=()=>{
+  fine=!fine;
+  $('fine').classList.toggle('on',fine);
+  $('fine').setAttribute('aria-pressed',fine);
+};
+
+new ResizeObserver(()=>{
+  const r=cv.getBoundingClientRect();
+  if(img){view.x+=(r.width-W)/2;view.y+=(r.height-H)/2}
+  W=r.width;H=r.height;dpr=window.devicePixelRatio||1;
+  cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);
+  draw();
+}).observe(cv);
+// Reached only if the script runs
+$('empty').innerHTML='טענו תמונה מהגלריה או צלמו חדשה.<br>אחר כך התקרבו עם שתי אצבעות וגררו את קצות הקווים.';
+</script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(console.error);
+  });
+}
+</script>
+</body>
+</html>
